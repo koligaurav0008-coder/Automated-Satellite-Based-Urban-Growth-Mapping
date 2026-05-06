@@ -1,0 +1,53 @@
+import ee
+import geemap
+
+# 1. Initialize the Earth Engine API
+try:
+    ee.Initialize()
+except Exception as e:
+    ee.Authenticate()
+    ee.Initialize()
+
+def get_urban_mask(image):
+    """Calculates NDBI to identify built-up areas."""
+    ndbi = image.normalizedDifference(['B6', 'B5']).rename('NDBI')
+    # Threshold: Values > 0 typically represent urban/built-up land
+    return ndbi.gt(0)
+
+# 2. Define the Area of Interest (e.g., a city) and Timeframes
+# Coordinates for a rapidly growing area (Example: Las Vegas)
+poi = ee.Geometry.Point([-115.1398, 36.1699])
+region = poi.buffer(20000).bounds()
+
+# 3. Load and Process Landsat 8 Collections
+def get_median_image(year):
+    start = f'{year}-01-01'
+    end = f'{year}-12-31'
+    return (ee.ImageCollection("LANDSAT/LC08/C02/T1_L2")
+            .filterBounds(region)
+            .filterDate(start, end)
+            .filter(ee.Filter.lt('CLOUD_COVER', 10))
+            .median()
+            .clip(region))
+
+image_past = get_median_image(2014)   # Baseline Year
+image_present = get_median_image(2024) # Current Year
+
+# 4. Generate Urban Masks
+urban_past = get_urban_mask(image_past)
+urban_present = get_urban_mask(image_present)
+
+# 5. Detect Growth (Present Urban but NOT Past Urban)
+urban_growth = urban_present.And(urban_past.Not())
+
+# 6. Visualization
+Map = geemap.Map()
+Map.centerObject(region, 12)
+
+# Add Layers to Map
+Map.addLayer(image_present, {'bands': ['B4', 'B3', 'B2'], 'min': 0, 'max': 0.3}, 'Natural Color 2024')
+Map.addLayer(urban_past.selfMask(), {'palette': ['blue']}, 'Urban Area 2014')
+Map.addLayer(urban_growth.selfMask(), {'palette': ['red']}, 'New Urban Growth (2014-2024)')
+
+print("Map is ready. Red areas indicate new urban expansion.")
+Map
